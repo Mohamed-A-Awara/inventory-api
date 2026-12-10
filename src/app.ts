@@ -13,6 +13,12 @@ import { stockRouter } from './modules/stock/stock.routes';
 import { movementsRouter } from './modules/movements/movements.routes';
 import { purchaseOrdersRouter } from './modules/purchase-orders/purchase-orders.routes';
 import { reportsRouter } from './modules/reports/reports.routes';
+import { departmentsRouter } from './modules/departments/departments.routes';
+import { employeesRouter } from './modules/employees/employees.routes';
+import { shiftsRouter } from './modules/shifts/shifts.routes';
+import { attendanceRouter } from './modules/attendance/attendance.routes';
+import { leavesRouter } from './modules/leaves/leaves.routes';
+import { custodyRouter } from './modules/custody/custody.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -39,6 +45,12 @@ export function createApp(): Express {
   app.use('/api/movements', movementsRouter);
   app.use('/api/purchase-orders', purchaseOrdersRouter);
   app.use('/api/reports', reportsRouter);
+  app.use('/api/departments', departmentsRouter);
+  app.use('/api/employees', employeesRouter);
+  app.use('/api/shifts', shiftsRouter);
+  app.use('/api/attendance', attendanceRouter);
+  app.use('/api/leaves', leavesRouter);
+  app.use('/api/custody', custodyRouter);
 
   app.use(notFound);
   app.use(errorHandler);

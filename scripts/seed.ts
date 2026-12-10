@@ -19,6 +19,14 @@ import { ProductModel } from '../src/models/Product';
 import { StockLevelModel } from '../src/models/StockLevel';
 import { StockMovementModel } from '../src/models/StockMovement';
 import { PurchaseOrderModel } from '../src/models/PurchaseOrder';
+import { DepartmentModel } from '../src/models/Department';
+import { EmployeeModel } from '../src/models/Employee';
+import { ShiftModel } from '../src/models/Shift';
+import { AttendanceModel } from '../src/models/Attendance';
+import { LeaveRequestModel } from '../src/models/LeaveRequest';
+import { CustodyModel } from '../src/models/Custody';
+import { CustodyMovementModel } from '../src/models/CustodyMovement';
+import { dayKey } from '../src/utils/dates';
 
 const ADMIN_PASSWORD = process.env.SEED_ADMIN_PASSWORD ?? 'admin12345';
 const TEAM_PASSWORD = process.env.SEED_TEAM_PASSWORD ?? 'team12345';
@@ -39,6 +47,13 @@ async function main(): Promise<void> {
     StockLevelModel.deleteMany({}),
     StockMovementModel.deleteMany({}),
     PurchaseOrderModel.deleteMany({}),
+    DepartmentModel.deleteMany({}),
+    EmployeeModel.deleteMany({}),
+    ShiftModel.deleteMany({}),
+    AttendanceModel.deleteMany({}),
+    LeaveRequestModel.deleteMany({}),
+    CustodyModel.deleteMany({}),
+    CustodyMovementModel.deleteMany({}),
   ]);
 
   const manager = await UserModel.create({
@@ -52,6 +67,12 @@ async function main(): Promise<void> {
     email: 'admin@makhzan.local',
     passwordHash: await bcrypt.hash(ADMIN_PASSWORD, 10),
     role: 'admin',
+  });
+  const hr = await UserModel.create({
+    name: 'Sample HR',
+    email: 'hr@makhzan.local',
+    passwordHash: await bcrypt.hash(TEAM_PASSWORD, 10),
+    role: 'hr',
   });
   await UserModel.create({
     name: 'Sample Cashier',
@@ -198,9 +219,227 @@ async function main(): Promise<void> {
     createdBy: manager._id,
   });
 
+  // ---- People: departments, employees, shifts, attendance, leave ----
+  const [warehouseDept, salesDept, maintenanceDept, adminDept] = await DepartmentModel.create([
+    { name: 'Warehouse', nameAr: 'المخزن', description: 'Receiving, storage and issuing stock.' },
+    { name: 'Sales', nameAr: 'المبيعات', description: 'Counter and customer orders.' },
+    { name: 'Maintenance', nameAr: 'الصيانة', description: 'Tools, equipment and repairs.' },
+    { name: 'Administration', nameAr: 'الإدارة', description: 'Accounts, HR and paperwork.' },
+  ]);
+
+  const [morning] = await ShiftModel.create([
+    { name: 'Morning', startTime: '09:00', endTime: '17:00', graceMinutes: 10 },
+    { name: 'Evening', startTime: '17:00', endTime: '23:00', graceMinutes: 15 },
+  ]);
+
+  const employees = await EmployeeModel.create([
+    { code: 'EMP-0001', name: 'Sara Sample', nameAr: 'سارة', jobTitle: 'Storekeeper', department: warehouseDept._id, phone: '01000000101', email: 'sara.sample@makhzan.local', hireDate: new Date('2024-02-01'), user: manager._id },
+    { code: 'EMP-0002', name: 'Omar Sample', nameAr: 'عمر', jobTitle: 'Salesperson', department: salesDept._id, phone: '01000000102', hireDate: new Date('2024-06-15') },
+    { code: 'EMP-0003', name: 'Nour Sample', nameAr: 'نور', jobTitle: 'Technician', department: maintenanceDept._id, phone: '01000000103', hireDate: new Date('2025-01-10') },
+    { code: 'EMP-0004', name: 'Hana Sample', nameAr: 'هناء', jobTitle: 'HR Officer', department: adminDept._id, phone: '01000000104', hireDate: new Date('2023-09-01'), user: hr._id },
+  ]);
+
+  warehouseDept.manager = employees[0]!._id;
+  await warehouseDept.save();
+  salesDept.manager = employees[1]!._id;
+  await salesDept.save();
+
+  // Attendance for the last ten working days, plus today. One late morning, one
+  // absence, one approved leave day, and today still open for check-out, so every
+  // state shows up in the demo.
+  const today = new Date();
+  let workingDay = 0;
+  const leaveDays: string[] = [];
+
+  for (let back = 10; back >= 0; back -= 1) {
+    const date = new Date(today.getTime() - back * 86_400_000);
+    if (date.getDay() === 5 && back !== 0) continue;
+    workingDay += 1;
+    const day = dayKey(date);
+    const isToday = back === 0;
+
+    for (const employee of employees) {
+      const checkIn = new Date(date);
+      const checkOut = new Date(date);
+      let status: 'present' | 'late' | 'absent' | 'leave' = 'present';
+      let lateMinutes = 0;
+
+      checkIn.setHours(9, 2, 0, 0);
+      checkOut.setHours(17, 5, 0, 0);
+
+      if (employee.code === 'EMP-0001' && workingDay === 4) {
+        checkIn.setHours(9, 25, 0, 0);
+        status = 'late';
+        lateMinutes = 15;
+      }
+      if (employee.code === 'EMP-0002' && workingDay === 7) status = 'absent';
+      if (employee.code === 'EMP-0003' && workingDay === 5) status = 'leave';
+      // One person has not clocked in yet today, so the check-in button has a job.
+      if (isToday && employee.code === 'EMP-0002') continue;
+
+      const away = status === 'absent' || status === 'leave';
+      const stillWorking = isToday && !away;
+      if (status === 'leave') leaveDays.push(day);
+
+      await AttendanceModel.create({
+        employee: employee._id,
+        day,
+        shift: morning._id,
+        checkIn: away ? null : checkIn,
+        checkOut: away || stillWorking ? null : checkOut,
+        status,
+        lateMinutes,
+        workedMinutes:
+          away || stillWorking
+            ? 0
+            : Math.round((checkOut.getTime() - checkIn.getTime()) / 60_000),
+        note: status === 'leave' ? 'Leave: annual' : undefined,
+        createdBy: hr._id,
+      });
+    }
+  }
+
+  await LeaveRequestModel.create({
+    employee: employees[2]!._id,
+    type: 'annual',
+    from: leaveDays[0] ?? dayKey(today),
+    to: leaveDays[leaveDays.length - 1] ?? dayKey(today),
+    days: Math.max(1, leaveDays.length),
+    reason: 'Family trip',
+    status: 'approved',
+    decidedBy: hr._id,
+    decidedAt: new Date(today.getTime() - 6 * 86_400_000),
+    decisionNote: 'Approved',
+  });
+  await LeaveRequestModel.create({
+    employee: employees[1]!._id,
+    type: 'sick',
+    from: dayKey(new Date(today.getTime() + 2 * 86_400_000)),
+    to: dayKey(new Date(today.getTime() + 3 * 86_400_000)),
+    days: 2,
+    reason: 'Doctor appointment',
+    status: 'pending',
+  });
+
+  // ---- Custody: one open record, one closed with a shortage ----
+  async function issueCustody(
+    employeeId: mongoose.Types.ObjectId,
+    productId: mongoose.Types.ObjectId,
+    warehouseId: mongoose.Types.ObjectId,
+    quantity: number,
+    note: string,
+    daysAgo: number,
+  ) {
+    const level = await StockLevelModel.findOne({ product: productId, warehouse: warehouseId });
+    if (!level || level.quantity < quantity) return null;
+    level.quantity -= quantity;
+    await level.save();
+
+    const issuedAt = new Date(today.getTime() - daysAgo * 86_400_000);
+    await StockMovementModel.create({
+      type: 'out',
+      product: productId,
+      warehouse: warehouseId,
+      quantity,
+      resultingQuantity: level.quantity,
+      reason: `Custody issue (${note})`,
+      reference: 'CUSTODY',
+      createdBy: manager._id,
+      createdAt: issuedAt,
+    });
+
+    const custody = await CustodyModel.create({
+      employee: employeeId,
+      product: productId,
+      warehouse: warehouseId,
+      quantityIssued: quantity,
+      note,
+      issuedBy: manager._id,
+      issuedAt,
+    });
+    await CustodyMovementModel.create({
+      custody: custody._id,
+      employee: employeeId,
+      product: productId,
+      type: 'issue',
+      quantity,
+      remainingQuantity: quantity,
+      reason: note,
+      createdBy: manager._id,
+      createdAt: issuedAt,
+    });
+    return custody;
+  }
+
+  const openCustody = await issueCustody(
+    employees[2]!._id,
+    products[6]!._id,
+    branchStore._id,
+    4,
+    'Cleaning round kit',
+    7,
+  );
+  if (openCustody) {
+    openCustody.quantityReturned = 1;
+    await openCustody.save();
+    await CustodyMovementModel.create({
+      custody: openCustody._id,
+      employee: employees[2]!._id,
+      product: products[6]!._id,
+      type: 'return',
+      quantity: 1,
+      remainingQuantity: 3,
+      reason: 'One bottle returned unused',
+      createdBy: manager._id,
+      createdAt: new Date(today.getTime() - 2 * 86_400_000),
+    });
+  }
+
+  const closedCustody = await issueCustody(
+    employees[0]!._id,
+    products[7]!._id,
+    mainStore._id,
+    6,
+    'Floor cleaning',
+    12,
+  );
+  if (closedCustody) {
+    closedCustody.quantityReturned = 4;
+    closedCustody.quantityLost = 2;
+    closedCustody.status = 'closed';
+    closedCustody.closedAt = new Date(today.getTime() - 5 * 86_400_000);
+    await closedCustody.save();
+
+    await CustodyMovementModel.create([
+      {
+        custody: closedCustody._id,
+        employee: employees[0]!._id,
+        product: products[7]!._id,
+        type: 'return',
+        quantity: 4,
+        remainingQuantity: 2,
+        reason: 'Returned after use',
+        createdBy: manager._id,
+        createdAt: new Date(today.getTime() - 6 * 86_400_000),
+      },
+      {
+        custody: closedCustody._id,
+        employee: employees[0]!._id,
+        product: products[7]!._id,
+        type: 'loss',
+        quantity: 2,
+        remainingQuantity: 0,
+        reason: 'Two containers leaked in storage',
+        createdBy: manager._id,
+        createdAt: new Date(today.getTime() - 5 * 86_400_000),
+      },
+    ]);
+  }
+
   console.log('Seeded demo data:');
   console.log(`  admin@makhzan.local / ${ADMIN_PASSWORD}`);
   console.log(`  manager@makhzan.local / ${TEAM_PASSWORD}`);
+  console.log(`  hr@makhzan.local / ${TEAM_PASSWORD}`);
   console.log(`  cashier@makhzan.local / ${TEAM_PASSWORD}`);
 
   await disconnectDatabase();

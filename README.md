@@ -1,8 +1,9 @@
 # inventory-api
 
-REST API for a small warehouse and stock management system: products, categories,
+REST API for a warehouse and stock management system: products, categories,
 suppliers, warehouses, stock levels, an append-only movement ledger, purchase
-orders, reports and three roles.
+orders, reports, employees and HR (departments, shifts, attendance, leave),
+custody of company items, and four roles.
 
 Node, Express, TypeScript, MongoDB (Mongoose), zod validation, JWT auth, vitest
 with supertest against an in-memory MongoDB.
@@ -20,20 +21,33 @@ with supertest against an in-memory MongoDB.
   is what actually puts stock in, one `in` movement per line.
 - **Reports**: dashboard totals, stock value by category or warehouse, movement
   history grouped by day, and the low-stock list.
-- **Roles**: `admin`, `manager`, `cashier` (see the matrix below).
+- **Employees and HR**: employee records with a generated code, departments with a
+  manager, shifts with a grace period, one attendance row per person per day
+  (check-in, check-out, late minutes, worked minutes), and leave requests that
+  fill the attendance sheet when approved.
+- **Custody**: stock handed to a person is a real `out` movement plus a custody
+  record. Returns go back into stock; a shortage is written off against the person
+  holding it, and every step is kept in a per-record history.
+- **Roles**: `admin`, `manager`, `hr`, `cashier` (see the matrix below).
 
 ## Roles
 
-| Action | admin | manager | cashier |
-| --- | --- | --- | --- |
-| Read products, stock, movements, dashboard, low stock | yes | yes | yes |
-| Create/update products, categories, suppliers, warehouses | yes | yes | no |
-| Delete products, categories, suppliers, warehouses | yes | no | no |
-| Record `in` / `out` movements | yes | yes | yes |
-| Record an `adjustment` | yes | yes | no |
-| Purchase orders (create, order, receive) | yes | yes | no |
-| Stock value and movement reports | yes | yes | no |
-| Manage user accounts | yes | no | no |
+| Action | admin | manager | hr | cashier |
+| --- | --- | --- | --- | --- |
+| Read products, stock, movements, dashboard, low stock | yes | yes | yes | yes |
+| Create/update products, categories, suppliers, warehouses | yes | yes | yes | no |
+| Delete products, categories, suppliers, warehouses | yes | no | no | no |
+| Record `in` / `out` movements | yes | yes | yes | yes |
+| Record an `adjustment` | yes | yes | no | no |
+| Purchase orders (create, order, receive) | yes | yes | no | no |
+| Stock value and movement reports | yes | yes | no | no |
+| Read employees, departments, shifts, attendance, leave | yes | yes | yes | yes |
+| Create/update employees, departments, shifts | yes | yes | yes | no |
+| Check-in, check-out, mark a day, create and decide leave | yes | yes | yes | no |
+| Delete an employee, department or shift | yes | no | no | no |
+| Read custody records, balances and history | yes | yes | yes | yes |
+| Issue, return and write off custody | yes | yes | no | no |
+| Manage user accounts | yes | no | no | no |
 
 ## Getting started
 
@@ -61,8 +75,9 @@ npm run seed
 ```
 
 Fills a local database with sample categories, suppliers, warehouses, products,
-three weeks of movements and two purchase orders, then prints the three demo
-logins. It refuses to run against `NODE_ENV=production` unless `SEED_FORCE=true`.
+three weeks of movements, two purchase orders, four departments with four
+employees, ten working days of attendance, two leave requests and two custody
+records, then prints the four demo logins. It refuses to run against `NODE_ENV=production` unless `SEED_FORCE=true`.
 
 ### With Docker
 
@@ -79,9 +94,12 @@ npm test          # vitest, one in-memory MongoDB per suite
 npm run typecheck
 ```
 
-44 tests cover the auth flows (bootstrap, rotation, logout, password change),
+74 tests cover the auth flows (bootstrap, rotation, logout, password change),
 the role matrix, product validation, movement rules (including two cashiers
-selling the last unit), purchase order transitions and the report totals.
+selling the last unit), purchase order transitions, the report totals, employee
+and department guards, attendance (late minutes, double check-in, worked minutes,
+monthly summary), leave overlaps and approval, and the custody life cycle
+(issue, partial return, shortage, close, balances).
 
 ## Layout
 
@@ -103,6 +121,12 @@ src/
     movements/           the ledger: record and list
     purchase-orders/     create, order, receive
     reports/             dashboard, stock value, movement series, low stock
+    departments/         CRUD + "still has people" guard
+    employees/           CRUD with generated codes + "has history" guard
+    shifts/              shift times and grace period
+    attendance/          check-in, check-out, marking a day, monthly summary
+    leaves/              requests, overlap guard, approve/reject
+    custody/             issue, return, write-off, balances, history
 tests/                   one suite per area, supertest against the real app
 ```
 
@@ -126,6 +150,14 @@ except `bootstrap-admin`, `login` and `refresh`.
 | POST | `/purchase-orders/:id/receive` | manager, admin |
 | GET | `/reports/overview`, `/reports/low-stock` | all roles |
 | GET | `/reports/stock-value`, `/reports/movements` | manager, admin |
+| GET | `/departments`, `/employees`, `/shifts`, `/attendance`, `/leaves` | all roles |
+| POST/PATCH | `/departments`, `/employees`, `/shifts` | hr, manager, admin |
+| DELETE | `/departments/:id`, `/employees/:id`, `/shifts/:id` | admin |
+| POST | `/attendance/check-in`, `/attendance/check-out`, `/attendance/mark` | hr, manager, admin |
+| GET | `/attendance/summary?from=&to=&department=` | all roles |
+| POST | `/leaves`, PATCH `/leaves/:id` (approve or reject), DELETE `/leaves/:id` | hr, manager, admin |
+| GET | `/custody`, `/custody/balances`, `/custody/:id/history` | all roles |
+| POST | `/custody`, `/custody/:id/return`, `/custody/:id/loss` | manager, admin |
 
 List routes take `page` and `limit` and answer `{ items, total, page, limit }`.
 
@@ -143,6 +175,18 @@ List routes take `page` and `limit` and answer `{ items, total, page, limit }`.
   ordered orders change nothing in stock until they arrive.
 - **Refresh tokens are stored as a SHA-256 digest and compared in constant time.**
   Changing your own password requires the current one and drops every other session.
+- **Attendance days are plain `yyyy-mm-dd` strings, not dates.** One unique index
+  on `employee + day` means "one row per person per day" without a timezone
+  decision about whether a 23:50 check-out belongs to today or tomorrow.
+- **Lateness is measured against the shift, not the clock.** A check-in is late by
+  the minutes past `startTime + graceMinutes`; with no shift the day is simply
+  present. Approving leave fills the attendance sheet, but a day the person
+  actually clocked in on is never overwritten by paperwork.
+- **Custody is stock plus accountability.** Issuing takes the units out of stock in
+  the same transaction-like flow that creates the custody record (and puts them
+  back if the record cannot be written). A return is an `in` movement; a shortage
+  changes nothing in stock because those units already left, it only records who
+  is answerable for them.
 
 ## Deploy
 

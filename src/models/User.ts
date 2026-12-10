@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import mongoose, { Schema, type HydratedDocument, type Model } from 'mongoose';
 
-export const ROLES = ['admin', 'manager', 'cashier'] as const;
+export const ROLES = ['admin', 'manager', 'hr', 'cashier'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface User {
