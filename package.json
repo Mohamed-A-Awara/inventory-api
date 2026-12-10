@@ -1,6 +1,6 @@
 {
   "name": "inventory-api",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "REST API for an inventory and stock management system: products, categories, suppliers, warehouses, stock movements, purchase orders, reports and role-based access.",
   "main": "dist/server.js",
