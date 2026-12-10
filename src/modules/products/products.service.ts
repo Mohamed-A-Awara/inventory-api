@@ -149,11 +149,23 @@ async function assertReferences(category: string, supplier?: string | null) {
   }
 }
 
+/** An empty barcode is no barcode: it must not collide with another empty one. */
+function cleanBarcode(input: { barcode?: string }): void {
+  if (input.barcode === '') delete input.barcode;
+}
+
 export async function createProduct(input: ProductInput) {
   await assertReferences(input.category, input.supplier);
   const existing = await ProductModel.findOne({ sku: input.sku.toUpperCase() });
   if (existing) {
     throw new ApiError(409, 'A product with that SKU already exists');
+  }
+  cleanBarcode(input);
+  if (input.barcode) {
+    const sameBarcode = await ProductModel.findOne({ barcode: input.barcode });
+    if (sameBarcode) {
+      throw new ApiError(409, `That barcode is already on ${sameBarcode.name}`);
+    }
   }
   const product = await ProductModel.create(input);
   return getProduct(product.id as string);
@@ -173,6 +185,14 @@ export async function updateProduct(id: string, input: Partial<ProductInput>) {
           : null
         : input.supplier,
     );
+  }
+
+  cleanBarcode(input);
+  if (input.barcode) {
+    const sameBarcode = await ProductModel.findOne({ barcode: input.barcode, _id: { $ne: id } });
+    if (sameBarcode) {
+      throw new ApiError(409, `That barcode is already on ${sameBarcode.name}`);
+    }
   }
 
   const fields: (keyof ProductInput)[] = [
@@ -213,4 +233,16 @@ export async function deleteProduct(id: string): Promise<void> {
   if (!deleted) {
     throw new ApiError(404, 'Product not found');
   }
+}
+
+/**
+ * The scanner path: a barcode goes in, the product and its stock come out. This
+ * is what a barcode reader at the counter uses, and it saves typing a SKU.
+ */
+export async function getProductByBarcode(barcode: string) {
+  const product = await ProductModel.findOne({ barcode: barcode.trim() });
+  if (!product) {
+    throw new ApiError(404, `No product has the barcode ${barcode}`);
+  }
+  return getProduct(product.id as string);
 }

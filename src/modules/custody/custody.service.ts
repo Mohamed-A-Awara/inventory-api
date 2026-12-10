@@ -82,6 +82,7 @@ export async function issueCustody(input: IssueInput, userId: string) {
   const movement = await recordMovement(
     {
       type: 'out',
+      cause: 'custody',
       product: input.product,
       warehouse: input.warehouse,
       quantity: input.quantity,
@@ -116,6 +117,7 @@ export async function issueCustody(input: IssueInput, userId: string) {
     await recordMovement(
       {
         type: 'in',
+        cause: 'custody',
         product: input.product,
         warehouse: input.warehouse,
         quantity: input.quantity,
@@ -149,6 +151,7 @@ export async function returnCustody(
   await recordMovement(
     {
       type: 'in',
+      cause: 'custody',
       product: String(custody.product),
       warehouse: String(custody.warehouse),
       quantity,

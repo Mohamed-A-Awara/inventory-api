@@ -6,6 +6,8 @@ import type { Role } from '../models/User';
 export interface TokenPayload {
   sub: string;
   role: Role;
+  /** Role defaults plus this person's extras, resolved when the token is signed. */
+  permissions?: string[];
 }
 
 export function signAccessToken(payload: TokenPayload): string {

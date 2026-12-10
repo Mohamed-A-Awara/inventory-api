@@ -76,3 +76,31 @@ export async function deleteHandler(req: Request, res: Response, next: NextFunct
     next(error);
   }
 }
+
+const myRequestSchema = z.object({
+  type: z.enum(LEAVE_TYPES),
+  from: day,
+  to: day,
+  reason: z.string().max(400).optional(),
+});
+
+export async function meHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.json(await leavesService.myLeaves(req.user!.id));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function meRequestHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const body = parse(myRequestSchema, req.body);
+    res.status(201).json(await leavesService.requestMyLeave(req.user!.id, body));
+  } catch (error) {
+    next(error);
+  }
+}

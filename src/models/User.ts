@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import mongoose, { Schema, type HydratedDocument, type Model } from 'mongoose';
 
-export const ROLES = ['admin', 'manager', 'hr', 'cashier'] as const;
+export const ROLES = ['admin', 'manager', 'hr', 'accountant', 'warehouse', 'cashier'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface User {
@@ -9,6 +9,8 @@ export interface User {
   email: string;
   passwordHash: string;
   role: Role;
+  /** Extra abilities given to this one person on top of what the role allows. */
+  permissions: string[];
   active: boolean;
   refreshTokenHash?: string | null;
   createdAt: Date;
@@ -33,6 +35,7 @@ const userSchema = new Schema<User, UserModel, UserMethods>(
     },
     passwordHash: { type: String, required: true, select: false },
     role: { type: String, enum: ROLES, default: 'cashier', required: true },
+    permissions: { type: [String], default: [] },
     active: { type: Boolean, default: true, required: true },
     refreshTokenHash: { type: String, default: null, select: false },
   },

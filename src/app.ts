@@ -19,6 +19,11 @@ import { shiftsRouter } from './modules/shifts/shifts.routes';
 import { attendanceRouter } from './modules/attendance/attendance.routes';
 import { leavesRouter } from './modules/leaves/leaves.routes';
 import { custodyRouter } from './modules/custody/custody.routes';
+import { transfersRouter } from './modules/transfers/transfers.routes';
+import { stockCountsRouter } from './modules/stock-counts/stock-counts.routes';
+import { supplierReturnsRouter } from './modules/supplier-returns/supplier-returns.routes';
+import { writeOffsRouter } from './modules/write-offs/write-offs.routes';
+import { expensesRouter } from './modules/expenses/expenses.routes';
 
 export function createApp(): Express {
   const app = express();
@@ -51,6 +56,11 @@ export function createApp(): Express {
   app.use('/api/attendance', attendanceRouter);
   app.use('/api/leaves', leavesRouter);
   app.use('/api/custody', custodyRouter);
+  app.use('/api/transfers', transfersRouter);
+  app.use('/api/stock-counts', stockCountsRouter);
+  app.use('/api/supplier-returns', supplierReturnsRouter);
+  app.use('/api/write-offs', writeOffsRouter);
+  app.use('/api/expenses', expensesRouter);
 
   app.use(notFound);
   app.use(errorHandler);

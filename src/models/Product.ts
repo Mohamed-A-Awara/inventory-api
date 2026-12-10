@@ -43,6 +43,8 @@ const productSchema = new Schema<Product>(
 
 productSchema.index({ name: 1 });
 productSchema.index({ nameAr: 1 });
+// A barcode belongs to exactly one product, but not every product has one.
+productSchema.index({ barcode: 1 }, { unique: true, sparse: true });
 
 export type ProductDocument = HydratedDocument<Product>;
 

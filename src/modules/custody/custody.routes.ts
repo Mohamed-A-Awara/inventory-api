@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth';
+import { requireAuth, requirePermission } from '../../middleware/auth';
 import {
   balancesHandler,
   historyHandler,
@@ -16,6 +16,6 @@ custodyRouter.use(requireAuth);
 custodyRouter.get('/', listHandler);
 custodyRouter.get('/balances', balancesHandler);
 custodyRouter.get('/:id/history', historyHandler);
-custodyRouter.post('/', requireRole('admin', 'manager'), issueHandler);
-custodyRouter.post('/:id/return', requireRole('admin', 'manager'), returnHandler);
-custodyRouter.post('/:id/loss', requireRole('admin', 'manager'), lossHandler);
+custodyRouter.post('/', requirePermission('custody.manage'), issueHandler);
+custodyRouter.post('/:id/return', requirePermission('custody.manage'), returnHandler);
+custodyRouter.post('/:id/loss', requirePermission('custody.manage'), lossHandler);

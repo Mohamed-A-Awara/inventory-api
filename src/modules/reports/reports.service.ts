@@ -6,6 +6,13 @@ import { WarehouseModel } from '../../models/Warehouse';
 import { StockLevelModel } from '../../models/StockLevel';
 import { StockMovementModel } from '../../models/StockMovement';
 import { PurchaseOrderModel } from '../../models/PurchaseOrder';
+import { totalExpenses } from '../expenses/expenses.service';
+import { DepartmentModel } from '../../models/Department';
+import { EmployeeModel } from '../../models/Employee';
+import { AttendanceModel } from '../../models/Attendance';
+import { CustodyModel } from '../../models/Custody';
+import { ExpenseModel } from '../../models/Expense';
+import { dayKey } from '../../utils/dates';
 
 function startOfToday(): Date {
   const now = new Date();
@@ -235,4 +242,249 @@ export async function lowStock() {
   }));
 
   return [...empty, ...listed].sort((a, b) => b.shortage - a.shortage);
+}
+
+interface MarginRow {
+  _id: Types.ObjectId;
+  unitsSold: number;
+  revenue: number;
+  cost: number;
+  product?: { name?: string; sku?: string } | null;
+}
+
+export interface ProductMargin {
+  product: { id: string; name: string; sku: string };
+  unitsSold: number;
+  revenue: number;
+  cost: number;
+  margin: number;
+  marginPercent: number;
+}
+
+/**
+ * What each product actually earned. Revenue and cost are read from the ledger
+ * line, where both were captured at the moment of the sale, so changing a price
+ * today never rewrites last month's margin.
+ */
+export async function marginReport(from: Date, to: Date) {
+  const rows = await StockMovementModel.aggregate<MarginRow>([
+    { $match: { type: 'out', cause: 'sale', createdAt: { $gte: from, $lte: to } } },
+    {
+      $group: {
+        _id: '$product',
+        unitsSold: { $sum: '$quantity' },
+        revenue: { $sum: { $multiply: ['$quantity', { $ifNull: ['$unitPrice', 0] }] } },
+        cost: { $sum: { $multiply: ['$quantity', { $ifNull: ['$unitCost', 0] }] } },
+      },
+    },
+    { $lookup: { from: 'products', localField: '_id', foreignField: '_id', as: 'product' } },
+    { $unwind: '$product' },
+    { $sort: { revenue: -1 } },
+  ]);
+
+  const items: ProductMargin[] = rows.map((row) => {
+    const margin = row.revenue - row.cost;
+    return {
+      product: {
+        id: String(row._id),
+        name: row.product?.name ?? '',
+        sku: row.product?.sku ?? '',
+      },
+      unitsSold: row.unitsSold,
+      revenue: row.revenue,
+      cost: row.cost,
+      margin,
+      marginPercent: row.revenue > 0 ? Math.round((margin / row.revenue) * 1000) / 10 : 0,
+    };
+  });
+
+  const revenue = items.reduce((sum, row) => sum + row.revenue, 0);
+  const cost = items.reduce((sum, row) => sum + row.cost, 0);
+  const unitsSold = items.reduce((sum, row) => sum + row.unitsSold, 0);
+
+  return {
+    from,
+    to,
+    items,
+    totals: {
+      unitsSold,
+      revenue,
+      cost,
+      margin: revenue - cost,
+      marginPercent: revenue > 0 ? Math.round(((revenue - cost) / revenue) * 1000) / 10 : 0,
+    },
+  };
+}
+
+/** What buying stock cost in the period, per product. */
+export async function purchasesReport(from: Date, to: Date) {
+  const rows = await StockMovementModel.aggregate<{
+    _id: Types.ObjectId;
+    units: number;
+    cost: number;
+    product?: { name?: string; sku?: string } | null;
+  }>([
+    { $match: { type: 'in', cause: 'purchase', createdAt: { $gte: from, $lte: to } } },
+    {
+      $group: {
+        _id: '$product',
+        units: { $sum: '$quantity' },
+        cost: { $sum: { $multiply: ['$quantity', { $ifNull: ['$unitCost', 0] }] } },
+      },
+    },
+    { $lookup: { from: 'products', localField: '_id', foreignField: '_id', as: 'product' } },
+    { $unwind: '$product' },
+    { $sort: { cost: -1 } },
+  ]);
+
+  const items = rows.map((row) => ({
+    product: { id: String(row._id), name: row.product?.name ?? '', sku: row.product?.sku ?? '' },
+    units: row.units,
+    cost: row.cost,
+  }));
+
+  return {
+    from,
+    to,
+    items,
+    totals: {
+      units: items.reduce((sum, row) => sum + row.units, 0),
+      cost: items.reduce((sum, row) => sum + row.cost, 0),
+    },
+  };
+}
+
+/** Sales margin minus running expenses: the number the owner actually wants. */
+export async function profitReport(from: Date, to: Date) {
+  const [margin, expenses] = await Promise.all([marginReport(from, to), totalExpenses(from, to)]);
+  const gross = margin.totals.margin;
+  return {
+    from,
+    to,
+    revenue: margin.totals.revenue,
+    costOfGoodsSold: margin.totals.cost,
+    grossMargin: gross,
+    expenses,
+    netProfit: gross - expenses,
+    marginPercent: margin.totals.marginPercent,
+  };
+}
+
+interface DepartmentRow {
+  department: { id: string; name: string };
+  employees: number;
+  activeEmployees: number;
+  present: number;
+  late: number;
+  absent: number;
+  leave: number;
+  workedHours: number;
+  custodyHeld: number;
+  custodyLost: number;
+  expenses: number;
+}
+
+/**
+ * One line per department: how many people it has, how they turned up, what they
+ * hold and what it spent. The manager's version of "how is my department doing".
+ */
+export async function departmentReport(from: Date, to: Date): Promise<DepartmentRow[]> {
+  const fromDay = dayKey(from);
+  const toDay = dayKey(to);
+
+  const [departments, attendance, employees, custody, expenses] = await Promise.all([
+    DepartmentModel.find().sort({ name: 1 }).select('name'),
+    AttendanceModel.aggregate<{
+      _id: Types.ObjectId;
+      present: number;
+      late: number;
+      absent: number;
+      leave: number;
+      workedMinutes: number;
+    }>([
+      { $match: { day: { $gte: fromDay, $lte: toDay } } },
+      {
+        $lookup: {
+          from: 'employees',
+          localField: 'employee',
+          foreignField: '_id',
+          as: 'person',
+        },
+      },
+      { $unwind: '$person' },
+      {
+        $group: {
+          _id: '$person.department',
+          present: { $sum: { $cond: [{ $eq: ['$status', 'present'] }, 1, 0] } },
+          late: { $sum: { $cond: [{ $eq: ['$status', 'late'] }, 1, 0] } },
+          absent: { $sum: { $cond: [{ $eq: ['$status', 'absent'] }, 1, 0] } },
+          leave: { $sum: { $cond: [{ $eq: ['$status', 'leave'] }, 1, 0] } },
+          workedMinutes: { $sum: '$workedMinutes' },
+        },
+      },
+    ]),
+    EmployeeModel.aggregate<{ _id: Types.ObjectId; count: number; active: number }>([
+      {
+        $group: {
+          _id: '$department',
+          count: { $sum: 1 },
+          active: { $sum: { $cond: [{ $eq: ['$status', 'active'] }, 1, 0] } },
+        },
+      },
+    ]),
+    CustodyModel.aggregate<{
+      _id: Types.ObjectId;
+      issued: number;
+      returned: number;
+      lost: number;
+    }>([
+      {
+        $lookup: {
+          from: 'employees',
+          localField: 'employee',
+          foreignField: '_id',
+          as: 'person',
+        },
+      },
+      { $unwind: '$person' },
+      {
+        $group: {
+          _id: '$person.department',
+          issued: { $sum: '$quantityIssued' },
+          returned: { $sum: '$quantityReturned' },
+          lost: { $sum: '$quantityLost' },
+        },
+      },
+    ]),
+    ExpenseModel.aggregate<{ _id: Types.ObjectId; amount: number }>([
+      { $match: { date: { $gte: from, $lte: to }, department: { $ne: null } } },
+      { $group: { _id: '$department', amount: { $sum: '$amount' } } },
+    ]),
+  ]);
+
+  const attendanceBy = new Map(attendance.map((row) => [String(row._id), row]));
+  const employeesBy = new Map(employees.map((row) => [String(row._id), row]));
+  const custodyBy = new Map(custody.map((row) => [String(row._id), row]));
+  const expensesBy = new Map(expenses.map((row) => [String(row._id), row.amount]));
+
+  return departments.map((department) => {
+    const id = String(department._id);
+    const presence = attendanceBy.get(id);
+    const people = employeesBy.get(id);
+    const held = custodyBy.get(id);
+    return {
+      department: { id, name: department.name },
+      employees: people?.count ?? 0,
+      activeEmployees: people?.active ?? 0,
+      present: presence?.present ?? 0,
+      late: presence?.late ?? 0,
+      absent: presence?.absent ?? 0,
+      leave: presence?.leave ?? 0,
+      workedHours: Math.round(((presence?.workedMinutes ?? 0) / 60) * 10) / 10,
+      custodyHeld:
+        (held?.issued ?? 0) - (held?.returned ?? 0) - (held?.lost ?? 0),
+      custodyLost: held?.lost ?? 0,
+      expenses: expensesBy.get(id) ?? 0,
+    };
+  });
 }

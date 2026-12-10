@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth';
+import { requireAuth, requirePermission, requireRole } from '../../middleware/auth';
 import {
   createHandler,
   deleteHandler,
@@ -13,6 +13,6 @@ departmentsRouter.use(requireAuth);
 
 // Everyone can see the shape of the place; HR, managers and admins change it.
 departmentsRouter.get('/', listHandler);
-departmentsRouter.post('/', requireRole('admin', 'manager', 'hr'), createHandler);
-departmentsRouter.patch('/:id', requireRole('admin', 'manager', 'hr'), updateHandler);
+departmentsRouter.post('/', requirePermission('people.manage'), createHandler);
+departmentsRouter.patch('/:id', requirePermission('people.manage'), updateHandler);
 departmentsRouter.delete('/:id', requireRole('admin'), deleteHandler);

@@ -17,6 +17,7 @@ function toPublicUser(user: UserDocument) {
     name: user.name,
     email: user.email,
     role: user.role,
+    permissions: user.permissions ?? [],
     active: user.active,
     createdAt: user.createdAt,
   };
@@ -49,6 +50,7 @@ export async function createUser(input: {
   email: string;
   password: string;
   role: Role;
+  permissions?: string[];
 }) {
   const existing = await UserModel.findOne({ email: input.email.toLowerCase() });
   if (existing) {
@@ -61,6 +63,7 @@ export async function createUser(input: {
     email: input.email.toLowerCase(),
     passwordHash,
     role: input.role,
+    permissions: input.permissions ?? [],
   });
 
   return toPublicUser(user);
@@ -79,7 +82,7 @@ async function assertNotLastAdmin(user: UserDocument, nextRole: Role, nextActive
 
 export async function updateUser(
   id: string,
-  input: { name?: string; role?: Role; active?: boolean },
+  input: { name?: string; role?: Role; active?: boolean; permissions?: string[] },
 ) {
   const user = await UserModel.findById(id);
   if (!user) {
@@ -92,6 +95,7 @@ export async function updateUser(
 
   if (input.name !== undefined) user.name = input.name;
   user.role = nextRole;
+  if (input.permissions !== undefined) user.permissions = input.permissions;
   user.active = nextActive;
   await user.save();
 

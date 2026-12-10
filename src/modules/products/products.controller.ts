@@ -55,6 +55,20 @@ export async function getHandler(req: Request, res: Response, next: NextFunction
   }
 }
 
+export async function barcodeHandler(
+  req: Request,
+  res: Response,
+  next: NextFunction,
+): Promise<void> {
+  try {
+    const code = String(req.params.code ?? '').trim();
+    if (code.length === 0) throw new Error('barcode is required');
+    res.json(await productsService.getProductByBarcode(code));
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function createHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const body = parse(writeSchema, req.body);

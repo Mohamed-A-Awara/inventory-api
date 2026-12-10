@@ -4,6 +4,7 @@ import { WarehouseModel } from '../../models/Warehouse';
 import { StockLevelModel } from '../../models/StockLevel';
 import {
   StockMovementModel,
+  type MovementCause,
   type MovementType,
   type StockMovementDocument,
 } from '../../models/StockMovement';
@@ -16,6 +17,8 @@ export interface MovementInput {
   warehouse: string;
   quantity: number;
   unitCost?: number;
+  unitPrice?: number;
+  cause?: MovementCause;
   reason?: string;
   reference?: string;
   purchaseOrder?: string | null;
@@ -50,6 +53,8 @@ function toView(movement: StockMovementDocument) {
     quantity: movement.quantity,
     resultingQuantity: movement.resultingQuantity,
     unitCost: movement.unitCost ?? null,
+    unitPrice: movement.unitPrice ?? null,
+    cause: movement.cause,
     reason: movement.reason ?? '',
     reference: movement.reference ?? '',
     createdBy: { id: String((user as unknown as { _id?: unknown })?._id ?? ''), name: nameOf(user) },
@@ -116,6 +121,12 @@ export async function recordMovement(input: MovementInput, userId: string) {
     resultingQuantity = level.quantity;
   }
 
+  // Cost and price are captured at the moment of the movement, so a later price
+  // change never rewrites yesterday's margin.
+  const cause: MovementCause = input.cause ?? 'other';
+  const unitCost = input.unitCost ?? (input.type === 'in' ? null : product.costPrice);
+  const unitPrice = input.unitPrice ?? (cause === 'sale' ? product.salePrice : null);
+
   try {
     const movement = await StockMovementModel.create({
       type: input.type,
@@ -123,7 +134,9 @@ export async function recordMovement(input: MovementInput, userId: string) {
       warehouse: warehouseId,
       quantity: input.quantity,
       resultingQuantity,
-      unitCost: input.unitCost ?? null,
+      unitCost,
+      unitPrice,
+      cause,
       reason: input.reason,
       reference: input.reference,
       purchaseOrder: input.purchaseOrder ?? null,
@@ -160,6 +173,7 @@ export interface ListMovementsQuery extends Page {
   product: string | null;
   warehouse: string | null;
   type: MovementType | null;
+  cause: MovementCause | null;
   from: Date | null;
   to: Date | null;
 }
@@ -169,6 +183,7 @@ export async function listMovements(query: ListMovementsQuery) {
   if (query.product) filter.product = query.product;
   if (query.warehouse) filter.warehouse = query.warehouse;
   if (query.type) filter.type = query.type;
+  if (query.cause) filter.cause = query.cause;
   if (query.from || query.to) {
     const range: Record<string, Date> = {};
     if (query.from) range.$gte = query.from;

@@ -1,9 +1,13 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth';
+import { requireAuth, requirePermission, requireRole } from '../../middleware/auth';
 import {
+  departmentsHandler,
   lowStockHandler,
+  marginHandler,
   movementsHandler,
   overviewHandler,
+  profitHandler,
+  purchasesHandler,
   stockValueHandler,
 } from './reports.controller';
 
@@ -15,5 +19,9 @@ reportsRouter.use(requireAuth);
 // needs to know what is running out. Money reports are for managers.
 reportsRouter.get('/overview', overviewHandler);
 reportsRouter.get('/low-stock', lowStockHandler);
-reportsRouter.get('/stock-value', requireRole('admin', 'manager'), stockValueHandler);
-reportsRouter.get('/movements', requireRole('admin', 'manager'), movementsHandler);
+reportsRouter.get('/stock-value', requirePermission('finance.reports'), stockValueHandler);
+reportsRouter.get('/movements', requirePermission('finance.reports'), movementsHandler);
+reportsRouter.get('/margin', requirePermission('finance.reports'), marginHandler);
+reportsRouter.get('/purchases', requirePermission('finance.reports'), purchasesHandler);
+reportsRouter.get('/profit', requirePermission('finance.reports'), profitHandler);
+reportsRouter.get('/departments', requirePermission('finance.reports'), departmentsHandler);

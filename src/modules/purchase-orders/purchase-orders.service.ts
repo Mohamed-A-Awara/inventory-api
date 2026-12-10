@@ -171,6 +171,7 @@ export async function receivePurchaseOrder(id: string, userId: string) {
     const movement = await recordMovement(
       {
         type: 'in',
+        cause: 'purchase',
         product: String(line.product),
         warehouse: String(order.warehouse),
         quantity: line.quantity,

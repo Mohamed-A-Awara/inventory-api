@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { AttendanceModel, type AttendanceDocument, type AttendanceStatus } from '../../models/Attendance';
 import { EmployeeModel } from '../../models/Employee';
+import { employeeForUser } from '../employees/employees.service';
 import { ShiftModel } from '../../models/Shift';
 import { ApiError } from '../../middleware/error';
 import { dayKey, minutesOfDate, minutesOfDay } from '../../utils/dates';
@@ -238,4 +239,45 @@ export async function attendanceSummary(query: SummaryQuery): Promise<EmployeeSu
       workedMinutes: row.workedMinutes,
     };
   });
+}
+
+/** My own days: what a person sees about themselves, without seeing anyone else. */
+export async function myAttendance(userId: string, from: string | null, to: string | null) {
+  const employee = await employeeForUser(userId);
+  const filter: Record<string, unknown> = { employee: employee._id };
+  if (from || to) {
+    const range: Record<string, string> = {};
+    if (from) range.$gte = from;
+    if (to) range.$lte = to;
+    filter.day = range;
+  }
+
+  const rows = await AttendanceModel.find(filter)
+    .populate('employee', 'name code')
+    .populate('shift', 'name')
+    .sort({ day: -1 })
+    .limit(60);
+
+  const totals = { present: 0, late: 0, absent: 0, leave: 0, workedMinutes: 0 };
+  for (const row of rows) {
+    totals[row.status] += 1;
+    totals.workedMinutes += row.workedMinutes;
+  }
+
+  return {
+    employee: { id: String(employee._id), name: employee.name, code: employee.code },
+    today: dayKey(),
+    items: rows.map(toView),
+    totals,
+  };
+}
+
+export async function myCheckIn(userId: string, shiftId?: string | null) {
+  const employee = await employeeForUser(userId);
+  return checkIn({ employee: String(employee._id), shift: shiftId ?? null }, userId);
+}
+
+export async function myCheckOut(userId: string) {
+  const employee = await employeeForUser(userId);
+  return checkOut(String(employee._id));
 }

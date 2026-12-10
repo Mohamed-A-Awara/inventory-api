@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
 import { ROLES } from '../../models/User';
+import { PERMISSIONS } from '../../config/permissions';
 import { objectId, parse, readPage, searchTerm } from '../../utils/validate';
 import * as usersService from './users.service';
 
@@ -17,12 +18,14 @@ const createSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8).max(72),
   role: z.enum(ROLES),
+  permissions: z.array(z.enum(PERMISSIONS)).optional(),
 });
 
 const updateSchema = z.object({
   name: z.string().min(2).max(80).optional(),
   role: z.enum(ROLES).optional(),
   active: z.boolean().optional(),
+  permissions: z.array(z.enum(PERMISSIONS)).optional(),
 });
 
 const resetSchema = z.object({

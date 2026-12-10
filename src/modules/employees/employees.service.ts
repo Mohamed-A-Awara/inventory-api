@@ -148,3 +148,28 @@ export async function deleteEmployee(id: string): Promise<void> {
   const deleted = await EmployeeModel.findByIdAndDelete(id);
   if (!deleted) throw new ApiError(404, 'Employee not found');
 }
+
+/**
+ * The employee record behind a login. Self-service needs this: the account has to
+ * belong to a person in the employee file before it can clock them in.
+ */
+export async function employeeForUser(userId: string) {
+  const employee = await EmployeeModel.findOne({ user: userId });
+  if (!employee) {
+    throw new ApiError(403, 'This account is not linked to an employee record');
+  }
+  return employee;
+}
+
+export async function linkUser(employeeId: string, userId: string | null) {
+  const employee = await EmployeeModel.findById(employeeId);
+  if (!employee) throw new ApiError(404, 'Employee not found');
+  if (userId) {
+    const other = await EmployeeModel.findOne({ user: userId, _id: { $ne: employeeId } });
+    if (other) throw new ApiError(409, 'That login is already linked to another employee');
+  }
+  employee.user = userId ? (userId as unknown as typeof employee.user) : null;
+  await employee.save();
+  await employee.populate('department', 'name');
+  return toView(employee);
+}

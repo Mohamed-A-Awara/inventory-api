@@ -1,7 +1,8 @@
 import { z } from 'zod';
 import type { NextFunction, Request, Response } from 'express';
-import { MOVEMENT_TYPES } from '../../models/StockMovement';
+import { MOVEMENT_CAUSES, MOVEMENT_TYPES } from '../../models/StockMovement';
 import { objectId, parse, readPage } from '../../utils/validate';
+import { can } from '../../middleware/auth';
 import * as movementsService from './movements.service';
 
 const listSchema = z.object({
@@ -10,6 +11,7 @@ const listSchema = z.object({
   product: objectId.optional(),
   warehouse: objectId.optional(),
   type: z.enum(MOVEMENT_TYPES).optional(),
+  cause: z.enum(MOVEMENT_CAUSES).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
 });
@@ -21,6 +23,8 @@ const createSchema = z
     warehouse: objectId,
     quantity: z.number().min(0),
     unitCost: z.number().min(0).optional(),
+    unitPrice: z.number().min(0).optional(),
+    cause: z.enum(MOVEMENT_CAUSES).optional(),
     reason: z.string().max(300).optional(),
     reference: z.string().max(120).optional(),
   })
@@ -41,6 +45,7 @@ export async function listHandler(req: Request, res: Response, next: NextFunctio
       product: query.product ?? null,
       warehouse: query.warehouse ?? null,
       type: query.type ?? null,
+      cause: query.cause ?? null,
       from: query.from ?? null,
       to: query.to ?? null,
     });
@@ -55,11 +60,16 @@ export async function createHandler(req: Request, res: Response, next: NextFunct
     const body = parse(createSchema, req.body);
     // A cashier records what leaves the shelf and what a delivery brings in;
     // recounting the stock is a manager's call, so that check lives here.
-    if (body.type === 'adjustment' && req.user?.role === 'cashier') {
-      res.status(403).json({ error: 'Only a manager or admin can adjust stock' });
+    if (body.type === 'adjustment' && !can(req.user, 'stock.adjust')) {
+      res.status(403).json({ error: 'You do not have permission to adjust stock' });
       return;
     }
-    const movement = await movementsService.recordMovement(body, req.user!.id);
+    // A hand-written line still says why it happened: a delivery is a purchase,
+    // something leaving the shelf is a sale, a recount is a count.
+    const cause =
+      body.cause ??
+      (body.type === 'in' ? 'purchase' : body.type === 'out' ? 'sale' : 'count');
+    const movement = await movementsService.recordMovement({ ...body, cause }, req.user!.id);
     res.status(201).json(movement);
   } catch (error) {
     next(error);

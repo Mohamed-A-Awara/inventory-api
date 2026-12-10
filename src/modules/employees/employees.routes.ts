@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth';
+import { requireAuth, requirePermission, requireRole } from '../../middleware/auth';
 import {
   createHandler,
   deleteHandler,
@@ -14,6 +14,6 @@ employeesRouter.use(requireAuth);
 
 employeesRouter.get('/', listHandler);
 employeesRouter.get('/:id', getHandler);
-employeesRouter.post('/', requireRole('admin', 'manager', 'hr'), createHandler);
-employeesRouter.patch('/:id', requireRole('admin', 'manager', 'hr'), updateHandler);
+employeesRouter.post('/', requirePermission('people.manage'), createHandler);
+employeesRouter.patch('/:id', requirePermission('people.manage'), updateHandler);
 employeesRouter.delete('/:id', requireRole('admin'), deleteHandler);

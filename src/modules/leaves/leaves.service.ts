@@ -1,6 +1,7 @@
 import { Types } from 'mongoose';
 import { LeaveRequestModel, type LeaveRequestDocument, type LeaveStatus } from '../../models/LeaveRequest';
 import { EmployeeModel } from '../../models/Employee';
+import { employeeForUser } from '../employees/employees.service';
 import { AttendanceModel } from '../../models/Attendance';
 import { ApiError } from '../../middleware/error';
 import { dayKey, daysBetween, eachDay } from '../../utils/dates';
@@ -160,4 +161,26 @@ export async function cancelLeave(id: string): Promise<void> {
     throw new ApiError(409, 'This leave has already started. An admin can record it as unpaid instead.');
   }
   await LeaveRequestModel.findByIdAndDelete(id);
+}
+
+export async function myLeaves(userId: string) {
+  const employee = await employeeForUser(userId);
+  const items = await LeaveRequestModel.find({ employee: employee._id })
+    .populate('employee', 'name code')
+    .populate('decidedBy', 'name')
+    .sort({ createdAt: -1 })
+    .limit(60);
+  return {
+    employee: { id: String(employee._id), name: employee.name, code: employee.code },
+    items: items.map(toView),
+  };
+}
+
+/** A person asking for their own leave. The decision still belongs to HR. */
+export async function requestMyLeave(
+  userId: string,
+  input: { type: 'annual' | 'sick' | 'unpaid'; from: string; to: string; reason?: string },
+) {
+  const employee = await employeeForUser(userId);
+  return createLeave({ employee: String(employee._id), ...input });
 }

@@ -1,17 +1,22 @@
 import { Router } from 'express';
-import { requireAuth, requireRole } from '../../middleware/auth';
+import { requireAuth, requirePermission } from '../../middleware/auth';
 import {
   createHandler,
   decideHandler,
   deleteHandler,
   listHandler,
+  meHandler,
+  meRequestHandler,
 } from './leaves.controller';
 
 export const leavesRouter = Router();
 
 leavesRouter.use(requireAuth);
 
+leavesRouter.get('/me', meHandler);
+leavesRouter.post('/me', meRequestHandler);
+
 leavesRouter.get('/', listHandler);
-leavesRouter.post('/', requireRole('admin', 'manager', 'hr'), createHandler);
-leavesRouter.patch('/:id', requireRole('admin', 'manager', 'hr'), decideHandler);
-leavesRouter.delete('/:id', requireRole('admin', 'manager', 'hr'), deleteHandler);
+leavesRouter.post('/', requirePermission('people.manage'), createHandler);
+leavesRouter.patch('/:id', requirePermission('people.manage'), decideHandler);
+leavesRouter.delete('/:id', requirePermission('people.manage'), deleteHandler);

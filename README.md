@@ -28,26 +28,54 @@ with supertest against an in-memory MongoDB.
 - **Custody**: stock handed to a person is a real `out` movement plus a custody
   record. Returns go back into stock; a shortage is written off against the person
   holding it, and every step is kept in a per-record history.
-- **Roles**: `admin`, `manager`, `hr`, `cashier` (see the matrix below).
+- **Transfers**: stock moving between warehouses. A draft touches nothing, sending
+  takes the units out of the source warehouse (they are on the road), and receiving
+  puts them into the destination. Each step records who did it and when.
+- **Stock counts**: a count starts as a snapshot of what the system believes for one
+  warehouse. You type what you actually counted, and closing the sheet writes one
+  `adjustment` per line that does not match, so the ledger explains every difference.
+- **Supplier returns**: goods going back (wrong item, short shelf life, damaged on
+  arrival). Completing one takes the units out of stock and keeps the value the
+  supplier owes back.
+- **Write-offs**: damaged, expired, lost or other. The units leave stock and their
+  cost is recorded as a loss, so the stock value stays honest.
+- **Expenses**: rent, wages, bills, transport, maintenance, supplies. Stock purchases
+  are already in the movement ledger, so they are not repeated here.
+- **Money reports**: margin per product, cost of goods sold, expenses, net profit,
+  what was bought, and one row per department (people, attendance, custody held,
+  expenses).
+- **Barcodes**: a unique barcode per product and a lookup by barcode for the counter.
+- **Permissions**: ten named abilities with role defaults, plus per-person extras, so
+  "let Sara adjust stock too" is a small decision instead of a new role.
+- **Self-service**: a person whose login is linked to an employee record can clock
+  themselves in and out and ask for leave without an HR screen.
+- **Roles**: `admin`, `manager`, `hr`, `accountant`, `warehouse`, `cashier`.
 
-## Roles
+## Roles and permissions
 
-| Action | admin | manager | hr | cashier |
-| --- | --- | --- | --- | --- |
-| Read products, stock, movements, dashboard, low stock | yes | yes | yes | yes |
-| Create/update products, categories, suppliers, warehouses | yes | yes | yes | no |
-| Delete products, categories, suppliers, warehouses | yes | no | no | no |
-| Record `in` / `out` movements | yes | yes | yes | yes |
-| Record an `adjustment` | yes | yes | no | no |
-| Purchase orders (create, order, receive) | yes | yes | no | no |
-| Stock value and movement reports | yes | yes | no | no |
-| Read employees, departments, shifts, attendance, leave | yes | yes | yes | yes |
-| Create/update employees, departments, shifts | yes | yes | yes | no |
-| Check-in, check-out, mark a day, create and decide leave | yes | yes | yes | no |
-| Delete an employee, department or shift | yes | no | no | no |
-| Read custody records, balances and history | yes | yes | yes | yes |
-| Issue, return and write off custody | yes | yes | no | no |
-| Manage user accounts | yes | no | no | no |
+A role is the everyday shortcut; a permission is the actual ability. Every role
+starts with a set of permissions, and a person can be given one extra ability
+without changing their whole role.
+
+| Permission | admin | manager | hr | accountant | warehouse | cashier |
+| --- | --- | --- | --- | --- | --- | --- |
+| `stock.adjust` (record an adjustment) | yes | yes | no | no | yes | no |
+| `stock.transfer` (send and receive transfers) | yes | yes | no | no | yes | no |
+| `stock.count` (open, fill and close a count) | yes | yes | no | no | yes | no |
+| `stock.writeoff` (damaged, expired, lost) | yes | yes | no | no | yes | no |
+| `purchase.manage` (buying, suppliers, returns) | yes | yes | no | no | no | no |
+| `custody.manage` (hand over, return, shortage) | yes | yes | no | no | yes | no |
+| `finance.expenses` (record expenses) | yes | yes | no | yes | no | no |
+| `finance.reports` (stock value, margin, profit) | yes | yes | no | yes | no | no |
+| `people.manage` (employees, shifts, attendance, leave) | yes | yes | yes | no | no | no |
+| `user.manage` (logins and roles) | yes | no | no | no | no | no |
+
+Reading products, stock, movements and the dashboard is open to every signed-in
+account, and recording an `in` or `out` movement is open to everyone as before.
+Deleting a product, category, supplier or warehouse is admin only.
+
+Everyone can also read their own attendance and their own leave, and clock
+themselves in and out, once an admin links their login to an employee record.
 
 ## Getting started
 
@@ -94,12 +122,16 @@ npm test          # vitest, one in-memory MongoDB per suite
 npm run typecheck
 ```
 
-74 tests cover the auth flows (bootstrap, rotation, logout, password change),
-the role matrix, product validation, movement rules (including two cashiers
-selling the last unit), purchase order transitions, the report totals, employee
-and department guards, attendance (late minutes, double check-in, worked minutes,
-monthly summary), leave overlaps and approval, and the custody life cycle
-(issue, partial return, shortage, close, balances).
+110 tests cover the auth flows (bootstrap, rotation, logout, password change),
+the role matrix and the permission checks, product validation and barcode
+uniqueness, movement rules (including two cashiers selling the last unit),
+purchase order transitions, the report totals, employee and department guards,
+attendance (late minutes, double check-in, worked minutes, monthly summary),
+leave overlaps and approval, the custody life cycle (issue, partial return,
+shortage, close, balances), transfers (draft, send, receive, cancel, same-warehouse
+guard), stock counts (expected snapshot, differences, closing writes adjustments),
+supplier returns, write-offs and their value, expenses and their summary, the
+margin/profit/purchase/department reports, and employee self-service.
 
 ## Layout
 

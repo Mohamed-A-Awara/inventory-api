@@ -99,3 +99,36 @@ export async function summaryHandler(req: Request, res: Response, next: NextFunc
     next(error);
   }
 }
+
+const myRangeSchema = z.object({
+  from: day.optional(),
+  to: day.optional(),
+});
+
+const myCheckInSchema = z.object({ shift: objectId.nullable().optional() });
+
+export async function meHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const query = parse(myRangeSchema, req.query);
+    res.json(await attendanceService.myAttendance(req.user!.id, query.from ?? null, query.to ?? null));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function meCheckInHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const body = parse(myCheckInSchema, req.body ?? {});
+    res.status(201).json(await attendanceService.myCheckIn(req.user!.id, body.shift ?? null));
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function meCheckOutHandler(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    res.json(await attendanceService.myCheckOut(req.user!.id));
+  } catch (error) {
+    next(error);
+  }
+}

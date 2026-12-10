@@ -2,6 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import { UserModel, type Role, type UserDocument } from '../../models/User';
 import { ApiError } from '../../middleware/error';
+import { permissionsFor } from '../../config/permissions';
 import {
   signAccessToken,
   signRefreshToken,
@@ -27,7 +28,7 @@ function digestsMatch(a: string, b: string): boolean {
 }
 
 export interface AuthResult {
-  user: { id: string; name: string; email: string; role: Role };
+  user: { id: string; name: string; email: string; role: Role; permissions: string[] };
   accessToken: string;
   refreshToken: string;
 }
@@ -38,11 +39,16 @@ function toPublicUser(user: UserDocument) {
     name: user.name,
     email: user.email,
     role: user.role,
+    permissions: permissionsFor(user.role, user.permissions ?? []),
   };
 }
 
 async function issueTokens(user: UserDocument): Promise<AuthResult> {
-  const payload = { sub: user.id as string, role: user.role };
+  const payload = {
+    sub: user.id as string,
+    role: user.role,
+    permissions: permissionsFor(user.role, user.permissions ?? []),
+  };
   const accessToken = signAccessToken(payload);
   const refreshToken = signRefreshToken(payload);
   user.refreshTokenHash = digest(refreshToken);
