@@ -54,6 +54,16 @@ curl -X POST http://localhost:5000/api/auth/bootstrap-admin \
 Every other account is created by that admin through `POST /api/users`, so there
 is no public sign-up route to leave open.
 
+### Demo data
+
+```bash
+npm run seed
+```
+
+Fills a local database with sample categories, suppliers, warehouses, products,
+three weeks of movements and two purchase orders, then prints the three demo
+logins. It refuses to run against `NODE_ENV=production` unless `SEED_FORCE=true`.
+
 ### With Docker
 
 ```bash
